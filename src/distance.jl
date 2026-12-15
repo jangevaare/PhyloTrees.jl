@@ -38,16 +38,11 @@ end
 distance(tree::Tree,
          node::Int64)
 
-Distance between a `Node` and it's associated root
+Distance between a `Node` and its associated root
 """
 function distance(tree::Tree,
                   node::Int64)
-  path = branchpath(tree, node)
-  dist = 0.
-  for i in path
-    dist += tree.branches[i].length
-  end
-  return dist
+  return _to_root(tree, node).distance
 end
 
 """

@@ -4,7 +4,17 @@ This history was reconstructed from the commits and source changes between
 successive tags. Changes after the latest tag are listed as unreleased, even
 where the package version has already been updated.
 
-## Unreleased (version set to 0.12.0)
+## 0.12.1 (unreleased)
+
+- Restore the tree height, branch length, and endpoint setters. Invalid
+  endpoint changes and negative branch lengths leave the tree unchanged.
+  Trees are mutable. Branch edits replace the immutable branch record.
+- Fix `findnonleaves` for dictionary-backed trees. Valid empty queries no
+  longer warn. Parent and descendant walks now fail on directed cycles.
+- Reduce allocations for path and descendant queries. Compute plot positions
+  in two linear passes over the tree.
+
+## [0.12.0](https://github.com/jangevaare/PhyloTrees.jl/compare/v0.11.1...v0.12.0)
 
 - Make postorder traversal work efficiently for large trees, forests, isolated
   nodes, and sparse node IDs. Directed cycles now raise a clear error.
