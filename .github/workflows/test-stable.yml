@@ -20,17 +20,47 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
+        id: julia
         with:
           version: ${{ matrix.julia-version }}
-      - uses: julia-actions/cache@v3
+      - uses: actions/cache@v6
         with:
-          delete-old-caches: 'false'
+          path: |
+            ~/.julia/artifacts
+            ~/.julia/compiled
+            ~/.julia/packages
+            ~/.julia/registries
+            ~/.julia/scratchspaces
+          key: julia-${{ runner.os }}-${{ runner.arch }}-${{ steps.julia.outputs.julia-version }}-${{ github.job }}-${{ hashFiles('**/Project.toml') }}
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
         with:
           depwarn: 'yes'
       - uses: julia-actions/julia-processcoverage@v1
+      - uses: actions/upload-artifact@v7
+        with:
+          path: lcov.info
+          archive: false
+          if-no-files-found: error
+          retention-days: 1
+
+  # Only the upload job can request a short-lived Codecov credential.
+  coverage:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: lcov.info
       - uses: codecov/codecov-action@v7
         with:
+          use_oidc: 'true'
           files: lcov.info
-          token: ${{ secrets.CODECOV_TOKEN }}
+          disable_search: 'true'
+          plugins: noop
