@@ -68,7 +68,17 @@ We can quickly look at the nodes present in our `Tree`:
 
 ### Other capabilities
 
-Distance between nodes can be calculated using the `distance` function. A node visit ordering for postorder traversal of a tree can be found with `postorder`.
+Use `distance(tree, a, b)` to measure the path between two nodes. For many
+queries, create `index = DistanceIndex(tree)` once and then call
+`distance(index, a, b)`. The index is a snapshot. Rebuild it after changing
+branch lengths or connections. Use `postorder(tree)` for an ordering in which
+each node follows its children.
+
+Use `setheight!(tree, height)` to set the tree's height and
+`setlength!(tree, branch, length)` to change a branch length. To reconnect
+an existing branch, use `setsource!(tree, branch, source)` or
+`settarget!(tree, branch, target)`. Both update the connected nodes and
+reject changes that would create a cycle or give a node two parents.
 
 A [plot recipe](https://github.com/JuliaPlots/RecipesBase.jl) is provided for `Tree`s. The following `Tree` has been generated and plotted using code in [READMETREE.jl](READMETREE.jl).
 
@@ -84,10 +94,10 @@ There are many other functions available that are helpful when dealing with tree
 `isinternal`,
 `findroots`,
 `findleaves`,
-`findinternal`,
+`findinternals`,
 `findnonroots`,
 `findnonleaves`,
-`findexternal`,
+`findexternals`,
 `areconnected`,
 `nodepath`,
 `branchpath`,

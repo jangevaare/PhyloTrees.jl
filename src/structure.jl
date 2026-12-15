@@ -35,7 +35,7 @@ end
 """
 Parametric phylogenetic tree object
 """
-struct Tree
+mutable struct Tree
   nodes::Dict{Int64, Node}
   branches::Dict{Int64, Branch}
   height::Float64

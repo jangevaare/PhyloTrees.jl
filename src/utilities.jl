@@ -118,7 +118,7 @@ function findroots(tree::Tree)
       push!(roots, i)
     end
   end
-  if length(roots) == 0
+  if isempty(roots) && !isempty(tree.branches)
     @warn "No roots detected"
   end
   return roots
@@ -128,7 +128,7 @@ end
 """
 findleaves(tree::Tree)
 
-Find the leaf `Node`s of a `Tree`
+Find the leaf `Node`s of a `Tree`. A tree with no branches has no leaves.
 """
 function findleaves(tree::Tree)
   leaves = Int64[]
@@ -137,7 +137,7 @@ function findleaves(tree::Tree)
       push!(leaves, i)
     end
   end
-  if length(leaves) == 0
+  if isempty(leaves) && !isempty(tree.branches)
     @warn "No leaves detected"
   end
   return leaves
@@ -156,9 +156,7 @@ function findinternals(tree::Tree)
       push!(nodes, i)
     end
   end
-  if length(nodes) == 0
-    @warn "No internal nodes detected"
-  end
+  # A root connected directly to leaves has no internal nodes.
   return nodes
 end
 
@@ -175,7 +173,7 @@ function findnonroots(tree::Tree)
       push!(nonroots, i)
     end
   end
-  if length(nonroots) == 0
+  if isempty(nonroots) && !isempty(tree.branches)
     @warn "No non-roots detected"
   end
   return nonroots
@@ -189,12 +187,12 @@ Find the non-leaf `Node`s of a `Tree`
 """
 function findnonleaves(tree::Tree)
   nonleaves = Int64[]
-  for i in 1:keys(tree.nodes)
+  for i in keys(tree.nodes)
     if !isleaf(tree, i)
       push!(nonleaves, i)
     end
   end
-  if length(nonleaves) == 0
+  if isempty(nonleaves) && !isempty(tree.branches)
     @warn "No non-leaves detected"
   end
   return nonleaves
@@ -213,7 +211,7 @@ function findexternals(tree::Tree)
       push!(externals, i)
     end
   end
-  if length(externals) == 0
+  if isempty(externals) && !isempty(tree.branches)
     @warn "No external nodes detected"
   end
   return externals
@@ -247,11 +245,7 @@ function childnodes(tree::Tree,
   if !haskey(tree.nodes, node)
     error("Node does not exist")
   end
-  nodes = Int64[]
-  for i in tree.nodes[node].out
-    push!(nodes, tree.branches[i].target)
-  end
-  return nodes
+  return Int64[tree.branches[i].target for i in tree.nodes[node].out]
 end
 
 
@@ -263,15 +257,18 @@ Find descendant `Node`s
 """
 function descendantnodes(tree::Tree,
                          node::Int64)
-  nodecount = [0]
-  nodelist = [node]
-  while nodecount[end] < length(nodelist)
-    push!(nodecount, length(nodelist))
-    for i in nodelist[(nodecount[end-1]+1):nodecount[end]]
-      append!(nodelist, childnodes(tree, i))
+  # The result doubles as a breadth-first queue, avoiding a temporary
+  # vector for every node and a copy of every level.
+  nodes = childnodes(tree, node)
+  next = 1
+  while next <= length(nodes)
+    length(nodes) < length(tree.nodes) || throw(ArgumentError("Tree contains a directed cycle"))
+    for edge in tree.nodes[nodes[next]].out
+      push!(nodes, tree.branches[edge].target)
     end
+    next += 1
   end
-  return nodelist[2:end]
+  return nodes
 end
 
 
@@ -283,8 +280,7 @@ Find descendant `Node`s which are leaves
 """
 function leafnodes(tree::Tree,
                    node::Int64)
-  x = descendantnodes(tree, node)
-  return x[isleaf.(Ref(tree), x)]
+  return filter!(id -> isleaf(tree, id), descendantnodes(tree, node))
 end
 
 
@@ -296,7 +292,7 @@ Count the descendant `Node`s which are leaves
 """
 function leafcount(tree::Tree,
                    node::Int64)
-  return length(leafnodes(tree, node))
+  return count(id -> isleaf(tree, id), descendantnodes(tree, node))
 end
 
 
@@ -312,6 +308,31 @@ function descendantcount(tree::Tree,
 end
 
 
+# In a forest every node has a unique path to its root. Only materialize the
+# path when the caller asks for IDs. A valid path visits at most n nodes.
+function _to_root(tree::Tree, node::Int64, path=nothing, nodes=true)
+  depth = 0
+  total = 0.0
+  while true
+    current = get(tree.nodes, node, nothing)
+    current === nothing && error("Node does not exist")
+    depth < length(tree.nodes) || throw(ArgumentError("Tree contains a directed cycle"))
+    if path !== nothing && nodes
+      push!(path, node)
+    end
+    isempty(current.in) && return (root=node, depth=depth, distance=total)
+    length(current.in) == 1 || throw(ArgumentError("Nodes must have at most one parent"))
+    edge = current.in[1]
+    if path !== nothing && !nodes
+      push!(path, edge)
+    end
+    branch = tree.branches[edge]
+    total += branch.length
+    node = branch.source
+    depth += 1
+  end
+end
+
 """
 nodepath(tree::Tree,
          node::Int64)
@@ -320,10 +341,8 @@ nodepath(tree::Tree,
 """
 function nodepath(tree::Tree,
                   node::Int64)
-  path = [node]
-  while isleaf(tree, path[end]) || isinternal(tree, path[end])
-    push!(path, parentnode(tree, path[end]))
-  end
+  path = Int64[]
+  _to_root(tree, node, path)
   return path
 end
 
@@ -348,7 +367,7 @@ Number of ancestral `Node`s
 """
 function ancestorcount(tree::Tree,
                        node::Int64)
-  return length(ancestornodes(tree, node))
+  return _to_root(tree, node).depth
 end
 
 
@@ -360,7 +379,7 @@ The root associated with a specified `Node`
 """
 function noderoot(tree::Tree,
                   node::Int64)
-  return nodepath(tree, node)[end]
+  return _to_root(tree, node).root
 end
 
 
@@ -378,6 +397,26 @@ function areconnected(tree::Tree,
 end
 
 
+# Strip the shared suffix of the two paths to the root. Keep the common
+# ancestor once for node paths and omit all shared edges for branch paths.
+function _path_between(tree::Tree, node1::Int64, node2::Int64, nodes::Bool)
+  left, right = Int64[], Int64[]
+  root1 = _to_root(tree, node1, left, nodes).root
+  root2 = _to_root(tree, node2, right, nodes).root
+  root1 == root2 || error("Nodes are not connected")
+  i, j = length(left), length(right)
+  while i > 0 && j > 0 && left[i] == right[j]
+    i -= 1
+    j -= 1
+  end
+  resize!(left, nodes ? i+1 : i)
+  sizehint!(left, length(left) + j)
+  for k in j:-1:1
+    push!(left, right[k])
+  end
+  return left
+end
+
 """
 nodepath(tree::Tree,
          node1::Int64,
@@ -388,14 +427,7 @@ nodepath(tree::Tree,
 function nodepath(tree::Tree,
                   node1::Int64,
                   node2::Int64)
-  if !areconnected(tree, node1, node2)
-    error("Nodes are not connected")
-  end
-  path1 = reverse(nodepath(tree, node1))
-  path2 = reverse(nodepath(tree, node2))
-  minlength = minimum([length(path1), length(path2)])
-  mrcnode_index = findlast(path1[1:minlength] .== path2[1:minlength])
-  return [reverse(path1[(mrcnode_index+1):end]); path2[mrcnode_index:end]]
+  return _path_between(tree, node1, node2, true)
 end
 
 
@@ -408,10 +440,7 @@ Branch pathway through which a specified node connects to a root
 function branchpath(tree::Tree,
                     node::Int64)
   path = Int64[]
-  while isleaf(tree, node) || isinternal(tree, node)
-    push!(path, tree.nodes[node].in[1])
-    node = tree.branches[path[end]].source
-  end
+  _to_root(tree, node, path, false)
   return path
 end
 
@@ -426,21 +455,5 @@ Branch pathway through which two specified nodes connect
 function branchpath(tree::Tree,
                     node1::Int64,
                     node2::Int64)
-  if !areconnected(tree, node1, node2)
-    error("Nodes are not connected")
-  end
-  path1 = reverse(branchpath(tree, node1))
-  path2 = reverse(branchpath(tree, node2))
-  minlength = minimum([length(path1), length(path2)])
-  if minlength == 0
-    mrcbranch_index = 0
-  else
-      branch_match = path1[1:minlength] .== path2[1:minlength]
-      if any(branch_match)
-          mrcbranch_index = findlast(branch_match)
-      else
-          mrcbranch_index = 0
-      end
-  end
-  return [reverse(path1[(mrcbranch_index+1):end]); path2[mrcbranch_index+1:end]]
+  return _path_between(tree, node1, node2, false)
 end
